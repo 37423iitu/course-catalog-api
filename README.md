@@ -73,6 +73,79 @@ $python = '.\.venv\Scripts\python.exe'
 | 8 | Выход и срок жизни | По реализации выход удаляет cookie из браузера. Серверный отзыв отсутствует, поэтому ранее выданный JWT сохраняет силу до истечения срока. Отдельный замер после выхода не зафиксирован. |
 
 
+### Команды для демонстрации восьми экспериментов
+
+Запустите базу и API по инструкции выше. Откройте вторую вкладку PowerShell в папке `course-catalog-api` и задайте переменные один раз:
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+$api = 'http://127.0.0.1:8000'
+```
+
+**1. Учебные аккаунты и случайная соль.** Обе проверки одного пароля должны вернуть `True`: хеши различаются, но каждый подходит для проверки пароля.
+
+```powershell
+& $py check_users.py
+& $py -c "from security import password_hash as p; a=p.hash('demo'); b=p.hash('demo'); print('Hashes differ:', a != b); print('Both valid:', p.verify('demo', a) and p.verify('demo', b))"
+```
+
+**2. Время ответа при неверном пароле.** Сравните медианы для существующей и неизвестной почты. Запишите числа своего запуска.
+
+```powershell
+& $py try_timing.py
+```
+
+**3. Действительный и недействительный токен.** Найдите в выводе `authenticated /me` и `invalid token`. Скрипт проверяет шесть сценариев входа. Отдельный опыт с девятью вариантами JWT остаётся непроверенным.
+
+```powershell
+& $py try_auth.py
+```
+
+**4. Доступ по роли.** Войдите как Айгерим и используйте один токен для двух запросов. Первый показывает роль `student`, второй возвращает `403`. Эта демонстрация проверяет текущие права аккаунта.
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri "$api/auth/login" -Body @{
+    username = 'aigerim@example.com'
+    password = 'aigerim-demo-pass'
+}
+$headers = @{ Authorization = "Bearer $($login.access_token)" }
+Invoke-RestMethod -Uri "$api/me" -Headers $headers | Select-Object email, role
+try {
+    Invoke-RestMethod -Uri "$api/enrollments" -Headers $headers -ErrorAction Stop
+} catch {
+    if ($null -eq $_.Exception.Response) { throw }
+    "HTTP $([int]$_.Exception.Response.StatusCode)"
+}
+```
+
+**5. Проверка владельца.** Сравните две строки `POST /enrollments` для студента. Ожидается `201` при записи себя и `403` при записи другого студента.
+
+```powershell
+& $py try_access.py
+```
+
+**6. Доступ к полю GraphQL.** Сравните строки `own email`, `another student's email` и `admin can read email`. Для чужого профиля студент получает имя, а закрытое поле почты — значение `null` и запись в `errors`.
+
+```powershell
+& $py try_graphql_access.py
+```
+
+**7. Проверка сессии перед выдачей данных.** Покажите две проверки в исходниках соседнего репозитория. В `proxy.ts` найдите проверку наличия cookie, в `dal.ts` — запрос к `/me` и перенаправление при `401`. Это разбор кода эксперимента.
+
+```powershell
+Get-Content ..\course-catalog\proxy.ts
+Get-Content ..\course-catalog\lib\dal.ts
+```
+
+**8. Выход из кабинета.** Для этой проверки запустите также сайт.
+
+1. Войдите через [страницу входа](http://127.0.0.1:3000/login) и откройте кабинет.
+2. В **F12 → Application → Cookies** выберите адрес сайта. Покажите имя `session` и флаг `HttpOnly`, скрыв значение токена.
+3. Нажмите **Log out**. Проверьте, что строка `session` исчезла, и снова откройте [кабинет](http://127.0.0.1:3000/account). Браузер должен перейти на страницу входа.
+
+Эти шаги демонстрируют удаление cookie. Срок действия самого JWT задаётся полем `exp`.
+
+
 ---
 
 
